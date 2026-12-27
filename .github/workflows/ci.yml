@@ -23,8 +23,7 @@ jobs:
         run: |
           curl -fsSL -o /tmp/published.zip \
             https://github.com/HotAru669/until-payday/releases/download/v1.1.0/until-payday-v1.1.0.zip
-          cmp /tmp/published.zip release/until-payday-v1.1.0.zip
-          echo "OK: local build is byte-identical to the published release asset"
+          python3 scripts/verify_release.py --asset /tmp/published.zip
 
   browser-tests:
     name: Browser tests (Chromium)

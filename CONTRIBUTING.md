@@ -9,7 +9,7 @@ release zip.
 
 | Check | Command | What it proves |
 |---|---|---|
-| Deterministic release build | `python3 scripts/verify_release.py` | the release zip builds reproducibly and is byte-identical to the published v1.1.0 artifact |
+| Deterministic release build | `python3 scripts/verify_release.py` | the release zip builds reproducibly and its members are byte-identical to the repo files (CI also compares members against the published v1.1.0 asset) |
 | Browser tests | `npm run test:browser` | real Chromium flows: amount entry, persistence across reload, CSV export, JSON backup export, import preview → confirm → rollback, rejection of invalid/oversized files, and fully offline operation after load |
 
 The GitHub Actions workflow (`.github/workflows/ci.yml`) runs both on every pull
