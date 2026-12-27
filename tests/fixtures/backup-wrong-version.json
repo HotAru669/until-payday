@@ -1,0 +1,15 @@
+{
+  "format": "until-payday-backup",
+  "schemaVersion": 2,
+  "app": "until-payday",
+  "exportedAt": "2026-12-20T09:30:00.000Z",
+  "state": {
+    "version": 1,
+    "settings": { "incomeMinor": 100000, "paydayDay": 15, "reserveMinor": 0, "demo": false },
+    "categories": [
+      { "id": "fx-a", "name": "Пример", "icon": "🛒", "plannedMinor": 0 }
+    ],
+    "bills": [],
+    "expenses": []
+  }
+}

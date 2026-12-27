@@ -1,0 +1,13 @@
+{
+  "name": "until-payday-dev",
+  "private": true,
+  "description": "Contributor verification tooling for Until Payday. The app itself is a single static index.html with zero runtime dependencies; everything here is dev-only.",
+  "scripts": {
+    "test": "npm run test:release && npm run test:browser",
+    "test:release": "python3 scripts/verify_release.py",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

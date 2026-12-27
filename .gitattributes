@@ -1,0 +1,4 @@
+# Reproducible builds: the release payload must have identical bytes on every
+# contributor machine (Windows checkouts with core.autocrlf would otherwise
+# get CRLF and scripts/verify_release.py would fail by design).
+* text=auto eol=lf

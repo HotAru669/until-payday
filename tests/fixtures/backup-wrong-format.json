@@ -1,0 +1,14 @@
+{
+  "format": "some-other-app-export",
+  "schemaVersion": 1,
+  "app": "not-until-payday",
+  "state": {
+    "version": 1,
+    "settings": { "incomeMinor": 100000, "paydayDay": 15, "reserveMinor": 0, "demo": false },
+    "categories": [
+      { "id": "fx-a", "name": "Пример", "icon": "🛒", "plannedMinor": 0 }
+    ],
+    "bills": [],
+    "expenses": []
+  }
+}
