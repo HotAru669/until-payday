@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>До зарплаты — личный бюджет</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💸</text></svg>">
+<!--
+  «До зарплаты» (Until Payday) — автономный личный бюджет.
+  Полностью офлайн: без сети, аккаунтов, банков, аналитики и трекинга.
+  Все денежные значения хранятся в целых копейках (minor units).
+  Данные живут только в localStorage этого браузера.
+  v1.1: перенос данных — резервная копия JSON и восстановление
+  со строгой проверкой, предпросмотром и откатом.
+-->
+<style>
+  :root{
+    --bg:#f3f5f7; --card:#ffffff; --ink:#17202a; --muted:#6b7280; --line:#e5e9ee;
+    --accent:#0f766e; --accent-soft:#d9efec; --danger:#dc2626; --danger-soft:#fde8e8;
+    --warn:#b45309; --warn-soft:#fdf0dd; --ok:#15803d; --ok-soft:#e2f4e8;
+    --radius:16px; --shadow:0 1px 3px rgba(16,24,40,.07),0 4px 14px rgba(16,24,40,.05);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  .app{max-width:480px;margin:0 auto;padding:0 12px 96px}
+  header.top{
+    position:sticky;top:0;z-index:20;background:rgba(243,245,247,.92);
+    backdrop-filter:blur(8px);padding:12px 4px 10px;display:flex;align-items:center;gap:8px;
+  }
+  header.top h1{font-size:19px;margin:0;letter-spacing:-.02em}
+  header.top .sub{color:var(--muted);font-size:12px;margin-left:auto;text-align:right}
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin:12px 0}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px;display:flex;align-items:center;gap:6px}
+  .card h2 .right{margin-left:auto;font-weight:500;text-transform:none;letter-spacing:0}
+
+  .demo-banner{
+    background:var(--warn-soft);border:1px solid #f2dcb8;color:#7c4a03;border-radius:12px;
+    padding:10px 12px;font-size:13px;margin:4px 0 0;display:flex;gap:8px;align-items:flex-start;
+  }
+  .demo-banner button{margin-left:auto;flex:none}
+
+  /* Hero */
+  .hero{background:linear-gradient(160deg,#0f766e,#0b5a54);color:#fff;border-radius:20px;padding:18px;box-shadow:var(--shadow)}
+  .hero .days{font-size:13px;opacity:.85}
+  .hero .days b{font-size:26px;font-weight:700;letter-spacing:-.02em}
+  .hero .free-label{font-size:12px;opacity:.8;margin-top:10px}
+  .hero .free{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+  .hero .perday{font-size:13px;opacity:.9;margin-top:4px}
+  .hero .bar{height:6px;background:rgba(255,255,255,.25);border-radius:99px;margin-top:14px;overflow:hidden}
+  .hero .bar i{display:block;height:100%;background:#fff;border-radius:99px;transition:width .3s}
+  .hero .bar-label{font-size:11px;opacity:.8;margin-top:5px;display:flex;justify-content:space-between}
+  .hero.negative{background:linear-gradient(160deg,#b91c1c,#7f1d1d)}
+
+  /* Quick add */
+  .quickadd .amount-row{display:flex;gap:8px}
+  .money-input{position:relative;flex:1}
+  .money-input input{width:100%;padding-right:30px}
+  .money-input::after{content:"₽";position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted)}
+  input[type=text],input[type=number],select,textarea{
+    width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px;
+    background:#fff;color:var(--ink);outline:none;font-family:inherit;
+  }
+  input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 4px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{
+    flex:none;border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 13px;
+    font-size:14px;cursor:pointer;user-select:none;white-space:nowrap;
+  }
+  .chip.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button{
+    border:none;border-radius:12px;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;
+    font-family:inherit;background:var(--accent);color:#fff;
+  }
+  button:active{transform:scale(.98)}
+  button.block{width:100%;margin-top:10px}
+  button.ghost{background:#eef1f4;color:var(--ink)}
+  button.small{padding:7px 12px;font-size:13px;border-radius:10px}
+  button.danger{background:var(--danger-soft);color:var(--danger)}
+  button.okbtn{background:var(--ok-soft);color:var(--ok)}
+  .btn-row{display:flex;gap:8px;margin-top:10px}
+  .btn-row button{flex:1;margin-top:0}
+
+  /* Lists */
+  .row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:none}
+  .row .ic{font-size:18px;width:26px;text-align:center;flex:none}
+  .row .main{flex:1;min-width:0}
+  .row .main .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .main .s{font-size:12px;color:var(--muted)}
+  .row .amt{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .row .act{display:flex;gap:6px;flex:none}
+  .icon-btn{background:none;border:none;color:var(--muted);font-size:15px;padding:6px;border-radius:8px;cursor:pointer}
+  .icon-btn:active{background:#eef1f4}
+
+  .cat-progress{height:5px;background:#eef1f4;border-radius:99px;margin-top:6px;overflow:hidden}
+  .cat-progress i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+  .cat-progress i.over{background:var(--danger)}
+  .bal{font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;white-space:nowrap}
+  .bal.pos{background:var(--ok-soft);color:var(--ok)}
+  .bal.neg{background:var(--danger-soft);color:var(--danger)}
+
+  .pill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+  .pill.warn{background:var(--warn-soft);color:var(--warn)}
+  .pill.paid{background:var(--ok-soft);color:var(--ok)}
+
+  details{margin-top:6px}
+  details>summary{cursor:pointer;color:var(--muted);font-size:13px;padding:8px 0;list-style:none}
+  details>summary::before{content:"▸ ";font-size:11px}
+  details[open]>summary::before{content:"▾ "}
+
+  .edit-inline{display:flex;gap:6px;align-items:center}
+  .edit-inline input{width:110px;padding:8px 10px;font-size:15px}
+  .edit-inline button{flex:none}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  label.f{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .empty{color:var(--muted);font-size:13px;text-align:center;padding:14px 0}
+  .footer-note{text-align:center;color:var(--muted);font-size:11px;margin-top:18px;line-height:1.6}
+  .toast{
+    position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(80px);
+    background:#17202a;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;
+    transition:transform .25s;z-index:50;box-shadow:0 4px 18px rgba(0,0,0,.25);max-width:90vw;
+  }
+  .toast.show{transform:translateX(-50%) translateY(0)}
+  @media (min-width:520px){ body{padding-top:10px} }
+
+  /* Backup / restore (v1.1) */
+  .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .preview{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px;background:#fafbfc}
+  .preview h3{margin:0 0 4px;font-size:14px}
+  .preview ul{margin:8px 0;padding-left:18px;font-size:13px}
+  .preview ul li{margin:2px 0}
+  .preview .meta{font-size:12px;color:var(--muted);margin-top:8px}
+  .preview .warnline{font-size:12px;color:var(--warn);margin-top:8px}
+  .preview.err{border-color:#f3c2c2;background:var(--danger-soft)}
+  .preview.err h3,.preview.err ul{color:var(--danger)}
+  .rollback-note{font-size:12px;color:var(--muted);margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>💸 До зарплаты</h1>
+    <div class="sub" id="todayLine"></div>
+  </header>
+
+  <div id="demoBanner"></div>
+  <div id="hero"></div>
+
+  <div class="card quickadd">
+    <h2>⚡ Быстрая трата</h2>
+    <div class="amount-row">
+      <div class="money-input">
+        <input id="expAmount" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+      </div>
+    </div>
+    <div class="chips" id="catChips"></div>
+    <input id="expNote" type="text" placeholder="Комментарий (необязательно)" autocomplete="off" style="margin-top:6px">
+    <button class="block" id="addExpBtn">Добавить трату</button>
+  </div>
+
+  <div class="card" id="billsCard">
+    <h2>📅 Предстоящие платежи <span class="right" id="billsTotal"></span></h2>
+    <div id="billsList"></div>
+    <details id="addBillWrap">
+      <summary>Добавить платёж</summary>
+      <div style="padding-top:6px">
+        <input id="billTitle" type="text" placeholder="Название (напр. Квартплата)" autocomplete="off">
+        <div class="grid2" style="margin-top:8px">
+          <div class="money-input"><input id="billAmount" type="text" inputmode="decimal" placeholder="Сумма" autocomplete="off"></div>
+          <div><input id="billDue" type="number" min="1" max="31" placeholder="День месяца" autocomplete="off"></div>
+        </div>
+        <select id="billCat" style="margin-top:8px"></select>
+        <button class="block" id="addBillBtn">Сохранить платёж</button>
+      </div>
+    </details>
+    <details id="paidBillsWrap" style="display:none">
+      <summary id="paidBillsSummary">Оплаченные</summary>
+      <div id="paidBillsList"></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>🗂 Категории <span class="right" id="catsTotal"></span></h2>
+    <div id="catsList"></div>
+    <details>
+      <summary>Добавить категорию</summary>
+      <div style="padding-top:6px">
+        <input id="catName" type="text" placeholder="Название категории" autocomplete="off">
+        <div class="money-input" style="margin-top:8px"><input id="catPlanned" type="text" inputmode="decimal" placeholder="План на месяц" autocomplete="off"></div>
+        <button class="block" id="addCatBtn">Добавить категорию</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="card" id="reserveCard">
+    <h2>🛡 Резерв <span class="right">не тратим</span></h2>
+    <div class="row">
+      <div class="ic">🛡</div>
+      <div class="main"><div class="t">Подушка безопасности</div><div class="s">вычитается из свободных денег, но не из категорий</div></div>
+      <div class="amt" id="reserveAmt"></div>
+      <div class="act"><button class="icon-btn" id="editReserveBtn" title="Изменить">✎</button></div>
+    </div>
+    <div id="reserveEdit" style="display:none;padding-top:8px" class="edit-inline">
+      <div class="money-input" style="flex:1"><input id="reserveInput" type="text" inputmode="decimal"></div>
+      <button class="small" id="saveReserveBtn">OK</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>🧾 История <button class="small ghost right" id="exportBtn">⬇ Экспорт CSV</button></h2>
+    <div id="historyList"></div>
+  </div>
+
+  <div class="card" id="dataCard">
+    <h2>💾 Данные и перенос</h2>
+    <div class="btn-row" style="margin-top:0">
+      <button class="ghost" id="backupBtn">⬇ Резервная копия (JSON)</button>
+      <button class="ghost" id="importBtn">⬆ Восстановить из файла</button>
+    </div>
+    <input type="file" id="importFile" accept=".json,application/json" class="visually-hidden" tabindex="-1" aria-hidden="true">
+    <div class="footer-note" style="text-align:left;margin-top:8px">
+      Копия — обычный JSON-файл: можно перенести данные на другой телефон или браузер.
+      Перед восстановлением показывается предпросмотр, текущие данные сохраняются для отката.
+    </div>
+    <div id="importPreview" style="display:none" aria-live="polite"></div>
+    <div class="rollback-note" id="rollbackRow" style="display:none" aria-live="polite">
+      <span id="rollbackInfo"></span>
+      <button class="small ghost" id="rollbackBtn">↩ Отменить перенос</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>⚙️ Настройки</h2>
+    <div class="grid2">
+      <div><label class="f">Доход за период, ₽</label><div class="money-input"><input id="setIncome" type="text" inputmode="decimal"></div></div>
+      <div><label class="f">День зарплаты (1–31)</label><input id="setPayday" type="number" min="1" max="31"></div>
+    </div>
+    <div class="btn-row">
+      <button id="saveSettingsBtn">Сохранить</button>
+      <button class="ghost" id="resetBtn">Сбросить демо</button>
+    </div>
+    <div class="footer-note">
+      Все данные хранятся только в этом браузере (localStorage).<br>
+      Приложение работает полностью офлайн: без сети, аккаунтов и трекинга.<br>
+      Деньги внутри — целые копейки, без ошибок округления.<br>
+      v1.1 · перенос данных (резервная копия JSON) — в разделе «Данные и перенос».
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* ===================== Модель и утилиты ===================== */
+const LS_KEY = "untilPayday.v1";
+const LS_ROLLBACK_KEY = "untilPayday.v1.preImportBackup";
+const BACKUP_FORMAT = "until-payday-backup";
+const BACKUP_SCHEMA_VERSION = 1;
+const MAX_BACKUP_BYTES = 1024 * 1024; // 1 МБ — с большим запасом на годы записей
+const MAX_MINOR = 100000000000; // 1 млрд ₽ в копейках — бессмысленные числа и переполнение сумм (max 20000×1e11 < 2^53)
+const LIMITS = { categories: 100, bills: 500, expenses: 20000, name: 60, title: 120 };
+const $ = (id) => document.getElementById(id);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+// Все деньги — целые копейки (minor units)
+function parseMoney(str) {
+  if (str == null) return null;
+  const s = String(str).trim().replace(/\s/g, "").replace(",", ".");
+  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return null;
+  return Math.round(parseFloat(s) * 100);
+}
+function fmt(minor, withKop) {
+  const sign = minor < 0 ? "-" : "";
+  const abs = Math.abs(minor);
+  const rub = Math.floor(abs / 100), kop = abs % 100;
+  const rubStr = rub.toLocaleString("ru-RU");
+  return sign + rubStr + (withKop && kop ? "," + String(kop).padStart(2, "0") : "") + " ₽";
+}
+function toISO(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function fromISO(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+const MONTHS_RU = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+function fmtDateRu(iso) { const d = fromISO(iso); return d.getDate() + " " + MONTHS_RU[d.getMonth()]; }
+function daysInMonth(y, m) { return new Date(y, m + 1, 0).getDate(); }
+function clampDay(y, m, day) { return Math.min(day, daysInMonth(y, m)); }
+
+// Период: от прошлой зарплаты до следующей
+function payPeriod(paydayDay, today) {
+  const y = today.getFullYear(), m = today.getMonth();
+  let start = new Date(y, m, clampDay(y, m, paydayDay));
+  if (today < start) start = new Date(y, m - 1, clampDay(y, m - 1, paydayDay));
+  let end = new Date(start.getFullYear(), start.getMonth() + 1, clampDay(start.getFullYear(), start.getMonth() + 1, paydayDay));
+  return { start, end };
+}
+
+/* ===================== Состояние ===================== */
+function demoState() {
+  // Выдуманные демо-данные, даты генерируются относительно «сегодня»
+  const now = new Date();
+  const dAgo = (n) => { const d = new Date(now); d.setDate(d.getDate() - n); return toISO(d); };
+  return {
+    version: 1,
+    settings: { incomeMinor: 8500000, paydayDay: 25, reserveMinor: 1000000, demo: true },
+    categories: [
+      { id: "c-food",   name: "Продукты",    icon: "🛒", plannedMinor: 1500000 },
+      { id: "c-trans",  name: "Транспорт",   icon: "🚌", plannedMinor: 300000 },
+      { id: "c-cafe",   name: "Кафе",        icon: "☕", plannedMinor: 400000 },
+      { id: "c-home",   name: "Дом",         icon: "🏠", plannedMinor: 200000 },
+      { id: "c-fun",    name: "Развлечения", icon: "🎬", plannedMinor: 300000 },
+      { id: "c-health", name: "Здоровье",    icon: "💊", plannedMinor: 200000 },
+    ],
+    bills: [
+      { id: "b1", title: "Квартплата", amountMinor: 550000, dueDay: 20, categoryId: "c-home", paid: false, paidDate: null },
+      { id: "b2", title: "Интернет",   amountMinor: 60000,  dueDay: 22, categoryId: "c-home", paid: false, paidDate: null },
+      { id: "b3", title: "Телефон",    amountMinor: 45000,  dueDay: 23, categoryId: "c-trans", paid: false, paidDate: null },
+    ],
+    expenses: [
+      { id: uid(), dateISO: dAgo(1),  categoryId: "c-food",  title: "Супермаркет",   amountMinor: 184020 },
+      { id: uid(), dateISO: dAgo(1),  categoryId: "c-cafe",  title: "Кофе с собой",  amountMinor: 28000 },
+      { id: uid(), dateISO: dAgo(2),  categoryId: "c-trans", title: "Метро",         amountMinor: 5700 },
+      { id: uid(), dateISO: dAgo(3),  categoryId: "c-food",  title: "Овощи и фрукты", amountMinor: 96050 },
+      { id: uid(), dateISO: dAgo(4),  categoryId: "c-fun",   title: "Кино",          amountMinor: 75000 },
+      { id: uid(), dateISO: dAgo(5),  categoryId: "c-health",title: "Аптека",        amountMinor: 43000 },
+      { id: uid(), dateISO: dAgo(7),  categoryId: "c-food",  title: "Супермаркет",   amountMinor: 212030 },
+    ],
+  };
+}
+function blankState() {
+  const s = demoState();
+  s.settings.demo = false;
+  s.settings.incomeMinor = 0;
+  s.settings.reserveMinor = 0;
+  s.bills = [];
+  s.expenses = [];
+  s.categories.forEach(c => c.plannedMinor = 0);
+  return s;
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) { const s = JSON.parse(raw); if (s && s.version === 1) return s; }
+  } catch (e) { /* повреждённые данные — начнём с демо */ }
+  return demoState();
+}
+function saveState() {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+    return true;
+  } catch (e) {
+    toast("Не удалось сохранить данные (хранилище переполнено?)");
+    return false;
+  }
+}
+let state = loadState();
+let selectedCatId = state.categories[0] ? state.categories[0].id : null;
+let editingCatId = null;
+
+/* ===================== Расчёты ===================== */
+function calc() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const { start, end } = payPeriod(state.settings.paydayDay, today);
+  const startISO = toISO(start), endISO = toISO(end);
+  const periodExpenses = state.expenses.filter(e => e.dateISO >= startISO && e.dateISO < endISO);
+  const spentTotal = periodExpenses.reduce((a, e) => a + e.amountMinor, 0);
+  const unpaidBills = state.bills.filter(b => !b.paid);
+  const unpaidTotal = unpaidBills.reduce((a, b) => a + b.amountMinor, 0);
+  // Свободно = доход − траты периода − НЕоплаченные платежи − резерв.
+  // Оплаченные платежи уже сидят в тратах (создают трату) → двойного счёта нет.
+  const freeMinor = state.settings.incomeMinor - spentTotal - unpaidTotal - state.settings.reserveMinor;
+  const daysLeft = Math.max(0, Math.round((end - today) / 86400000));
+  const perDay = daysLeft > 0 ? Math.floor(freeMinor / daysLeft) : freeMinor;
+  const spentByCat = {};
+  for (const e of periodExpenses) spentByCat[e.categoryId] = (spentByCat[e.categoryId] || 0) + e.amountMinor;
+  const periodDays = Math.max(1, Math.round((end - start) / 86400000));
+  const dayPassed = Math.min(periodDays, Math.max(0, Math.round((today - start) / 86400000)));
+  return { today, start, end, startISO, endISO, periodExpenses, spentTotal, unpaidBills, unpaidTotal, freeMinor, daysLeft, perDay, spentByCat, periodDays, dayPassed };
+}
+
+/* ===================== Тост ===================== */
+let toastTimer = null;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* ===================== Рендер ===================== */
+function render() {
+  const c = calc();
+  const s = state.settings;
+  $("todayLine").textContent = fmtDateRu(toISO(c.today)) + ", " + ["вс","пн","вт","ср","чт","пт","сб"][c.today.getDay()];
+
+  // Демо-баннер
+  $("demoBanner").innerHTML = s.demo
+    ? `<div class="demo-banner">🎭 <span><b>Демо-данные</b> — всё выдумано для примера. Суммы, категории и платежи можно свободно менять.</span>
+       <button class="small ghost" id="demoResetBtn">Начать с нуля</button></div>` : "";
+  if (s.demo) $("demoResetBtn").onclick = () => { state = blankState(); selectedCatId = state.categories[0].id; saveState(); render(); toast("Демо очищено — начните с нуля"); };
+
+  // Хиро
+  const hero = $("hero");
+  hero.className = "hero" + (c.freeMinor < 0 ? " negative" : "");
+  const pct = Math.round(100 * c.dayPassed / c.periodDays);
+  hero.innerHTML = `
+    <div class="days">До зарплаты <b>${c.daysLeft}</b> ${plural(c.daysLeft, "день", "дня", "дней")} · ${fmtDateRu(c.endISO)}</div>
+    <div class="free-label">Свободно (доход − траты − платежи − резерв)</div>
+    <div class="free">${fmt(c.freeMinor)}</div>
+    <div class="perday">≈ ${fmt(c.perDay)} в день · потрачено ${fmt(c.spentTotal)} из ${fmt(s.incomeMinor)}</div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="bar-label"><span>${fmtDateRu(c.startISO)}</span><span>период: ${pct}%</span><span>${fmtDateRu(c.endISO)}</span></div>`;
+
+  // Чипы категорий
+  $("catChips").innerHTML = state.categories.map(cat =>
+    `<div class="chip ${cat.id === selectedCatId ? "active" : ""}" data-cat="${cat.id}">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}</div>`).join("");
+  document.querySelectorAll("#catChips .chip").forEach(ch => ch.onclick = () => { selectedCatId = ch.dataset.cat; render(); $("expAmount").focus(); });
+
+  // Платежи (неоплаченные — отдельно от оплаченных)
+  $("billsTotal").textContent = c.unpaidBills.length ? "осталось " + fmt(c.unpaidTotal) : "";
+  const billCatName = (b) => { const cat = state.categories.find(x => x.id === b.categoryId); return cat ? cat.name : "—"; };
+  if (!c.unpaidBills.length) {
+    $("billsList").innerHTML = `<div class="empty">Нет неоплаченных платежей 🎉</div>`;
+  } else {
+    $("billsList").innerHTML = c.unpaidBills
+      .slice().sort((a, b) => a.dueDay - b.dueDay)
+      .map(b => {
+        const overdue = b.dueDay < c.today.getDate() && withinThisMonth(b, c);
+        return `<div class="row">
+          <div class="ic">📄</div>
+          <div class="main"><div class="t">${escapeHtml(b.title)}</div>
+          <div class="s">до ${b.dueDay}-го · ${escapeHtml(billCatName(b))} ${overdue ? '<span class="pill warn">срок прошёл</span>' : ""}</div></div>
+          <div class="amt">${fmt(b.amountMinor)}</div>
+          <div class="act">
+            <button class="small okbtn" data-pay="${b.id}">Оплатить</button>
+            <button class="icon-btn" data-delbill="${b.id}" title="Удалить">✕</button>
+          </div></div>`;
+      }).join("");
+  }
+  document.querySelectorAll("[data-pay]").forEach(btn => btn.onclick = () => payBill(btn.dataset.pay));
+  document.querySelectorAll("[data-delbill]").forEach(btn => btn.onclick = () => {
+    if (confirm("Удалить платёж?")) { state.bills = state.bills.filter(b => b.id !== btn.dataset.delbill); saveState(); render(); }
+  });
+  $("billCat").innerHTML = state.categories.map(cat => `<option value="${cat.id}">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}</option>`).join("");
+
+  // Оплаченные платежи — отдельной сворачиваемой группой, в «свободно» не входят
+  const paidBills = state.bills.filter(b => b.paid);
+  $("paidBillsWrap").style.display = paidBills.length ? "" : "none";
+  $("paidBillsSummary").textContent = `Оплачено в этом списке: ${paidBills.length} (учтены в тратах, не считаются дважды)`;
+  $("paidBillsList").innerHTML = paidBills.map(b => `
+    <div class="row"><div class="ic">✅</div>
+      <div class="main"><div class="t">${escapeHtml(b.title)}</div><div class="s">оплачен ${b.paidDate ? fmtDateRu(b.paidDate) : ""}</div></div>
+      <div class="amt" style="color:var(--muted)">${fmt(b.amountMinor)}</div>
+      <div class="act"><button class="small ghost" data-unpay="${b.id}">Отменить</button></div>
+    </div>`).join("");
+  document.querySelectorAll("[data-unpay]").forEach(btn => btn.onclick = () => unpayBill(btn.dataset.unpay));
+
+  // Категории
+  const plannedTotal = state.categories.reduce((a, x) => a + x.plannedMinor, 0);
+  $("catsTotal").textContent = "план " + fmt(plannedTotal);
+  $("catsList").innerHTML = state.categories.map(cat => {
+    const spent = c.spentByCat[cat.id] || 0;
+    const bal = cat.plannedMinor - spent;
+    const w = cat.plannedMinor > 0 ? Math.min(100, Math.round(100 * spent / cat.plannedMinor)) : (spent > 0 ? 100 : 0);
+    const editHtml = editingCatId === cat.id
+      ? `<div class="edit-inline" style="margin-top:6px">
+           <div class="money-input" style="flex:1"><input type="text" inputmode="decimal" id="editCat-${cat.id}" value="${(cat.plannedMinor / 100).toString().replace(".", ",")}"></div>
+           <button class="small" data-savecat="${cat.id}">OK</button>
+         </div>` : "";
+    return `<div class="row" style="flex-wrap:wrap">
+      <div class="ic">${escapeHtml(cat.icon)}</div>
+      <div class="main"><div class="t">${escapeHtml(cat.name)}</div>
+        <div class="s">потрачено ${fmt(spent)} из ${fmt(cat.plannedMinor)}</div>
+        <div class="cat-progress"><i class="${bal < 0 ? "over" : ""}" style="width:${w}%"></i></div>
+        ${editHtml}
+      </div>
+      <span class="bal ${bal >= 0 ? "pos" : "neg"}">${bal >= 0 ? "+" : ""}${fmt(bal)}</span>
+      <div class="act"><button class="icon-btn" data-editcat="${cat.id}" title="Изменить план">✎</button></div>
+    </div>`;
+  }).join("");
+  document.querySelectorAll("[data-editcat]").forEach(btn => btn.onclick = () => { editingCatId = editingCatId === btn.dataset.editcat ? null : btn.dataset.editcat; render(); });
+  document.querySelectorAll("[data-savecat]").forEach(btn => btn.onclick = () => {
+    const cat = state.categories.find(x => x.id === btn.dataset.savecat);
+    const v = parseMoney($("editCat-" + cat.id).value);
+    if (v == null || v < 0) return toast("Введите сумму, напр. 1500 или 1500,50");
+    cat.plannedMinor = v; editingCatId = null; saveState(); render(); toast("План обновлён");
+  });
+
+  // Резерв
+  $("reserveAmt").textContent = fmt(s.reserveMinor);
+  $("reserveEdit").style.display = "none";
+
+  // История (последние 12 трат периода)
+  const recent = c.periodExpenses.slice().sort((a, b) => b.dateISO.localeCompare(a.dateISO) || b.id.localeCompare(a.id)).slice(0, 12);
+  $("historyList").innerHTML = recent.length ? recent.map(e => {
+    const cat = state.categories.find(x => x.id === e.categoryId);
+    return `<div class="row"><div class="ic">${cat ? escapeHtml(cat.icon) : "💸"}</div>
+      <div class="main"><div class="t">${escapeHtml(e.title || (cat ? cat.name : "Трата"))}</div>
+      <div class="s">${fmtDateRu(e.dateISO)} · ${cat ? escapeHtml(cat.name) : "—"}</div></div>
+      <div class="amt">−${fmt(e.amountMinor)}</div>
+      <div class="act"><button class="icon-btn" data-delexp="${e.id}" title="Удалить">✕</button></div></div>`;
+  }).join("") : `<div class="empty">Трат за период пока нет</div>`;
+  document.querySelectorAll("[data-delexp]").forEach(btn => btn.onclick = () => {
+    if (confirm("Удалить трату?")) { state.expenses = state.expenses.filter(e => e.id !== btn.dataset.delexp); saveState(); render(); }
+  });
+
+  // Настройки (не перетираем, если пользователь прямо сейчас печатает)
+  if (document.activeElement !== $("setIncome")) $("setIncome").value = (s.incomeMinor / 100).toLocaleString("ru-RU").replace(/\u00A0/g, " ");
+  if (document.activeElement !== $("setPayday")) $("setPayday").value = s.paydayDay;
+
+  // Строка отката переноса (v1.1)
+  const rb = readRollback();
+  $("rollbackRow").style.display = rb ? "" : "none";
+  if (rb) $("rollbackInfo").textContent = "Сохранён снимок данных (" + fmtDateTime(rb.savedAt) + ") — можно вернуть прежние";
+}
+function withinThisMonth(b, c) {
+  return b.dueDay >= c.start.getDate() || c.start.getMonth() !== c.today.getMonth();
+}
+function plural(n, one, few, many) {
+  const m = Math.abs(n) % 100, d = m % 10;
+  if (m > 10 && m < 20) return many;
+  if (d > 1 && d < 5) return few;
+  if (d === 1) return one;
+  return many;
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch])); }
+
+/* ===================== Действия ===================== */
+function addExpense() {
+  const v = parseMoney($("expAmount").value);
+  if (v == null || v <= 0) return toast("Введите сумму, напр. 350 или 199,90");
+  if (!selectedCatId) return toast("Сначала добавьте категорию");
+  state.expenses.push({
+    id: uid(), dateISO: toISO(new Date()), categoryId: selectedCatId,
+    title: $("expNote").value.trim(), amountMinor: v,
+  });
+  $("expAmount").value = ""; $("expNote").value = "";
+  saveState(); render(); toast("Трата добавлена: −" + fmt(v));
+}
+function payBill(id) {
+  const b = state.bills.find(x => x.id === id);
+  if (!b || b.paid) return;
+  b.paid = true; b.paidDate = toISO(new Date());
+  // Оплата платежа = трата в его категории. Сам платёж уходит из «неоплаченных» → двойного счёта нет.
+  state.expenses.push({ id: uid(), dateISO: b.paidDate, categoryId: b.categoryId, title: b.title, amountMinor: b.amountMinor, billId: b.id });
+  saveState(); render(); toast("Оплачено: " + b.title + " −" + fmt(b.amountMinor));
+}
+function unpayBill(id) {
+  const b = state.bills.find(x => x.id === id);
+  if (!b || !b.paid) return;
+  b.paid = false; b.paidDate = null;
+  state.expenses = state.expenses.filter(e => e.billId !== b.id);
+  saveState(); render(); toast("Оплата отменена");
+}
+function addBill() {
+  const title = $("billTitle").value.trim();
+  const amount = parseMoney($("billAmount").value);
+  const due = parseInt($("billDue").value, 10);
+  if (!title) return toast("Введите название платежа");
+  if (amount == null || amount <= 0) return toast("Введите сумму платежа");
+  if (!(due >= 1 && due <= 31)) return toast("День месяца: 1–31");
+  state.bills.push({ id: uid(), title, amountMinor: amount, dueDay: due, categoryId: $("billCat").value, paid: false, paidDate: null });
+  $("billTitle").value = ""; $("billAmount").value = ""; $("billDue").value = "";
+  saveState(); render(); toast("Платёж добавлен");
+}
+function addCategory() {
+  const name = $("catName").value.trim();
+  const planned = parseMoney($("catPlanned").value) || 0;
+  if (!name) return toast("Введите название категории");
+  if (planned < 0) return toast("План не может быть отрицательным");
+  const icons = ["🛒","🚌","☕","🏠","🎬","💊","👗","🐾","🎁","📚","⚽","🧾"];
+  const cat = { id: uid(), name, icon: icons[state.categories.length % icons.length], plannedMinor: planned };
+  state.categories.push(cat); selectedCatId = cat.id;
+  $("catName").value = ""; $("catPlanned").value = "";
+  saveState(); render(); toast("Категория добавлена");
+}
+function saveSettings() {
+  const income = parseMoney($("setIncome").value);
+  const payday = parseInt($("setPayday").value, 10);
+  if (income == null || income < 0) return toast("Доход: сумма, напр. 85000");
+  if (!(payday >= 1 && payday <= 31)) return toast("День зарплаты: 1–31");
+  state.settings.incomeMinor = income;
+  state.settings.paydayDay = payday;
+  saveState(); render(); toast("Настройки сохранены");
+}
+function exportCSV() {
+  // Разделитель «;» и BOM — чтобы русский Excel открывал корректно
+  const rows = [["date", "type", "category", "title", "amount_rub", "note"]];
+  const catName = (id) => { const c = state.categories.find(x => x.id === id); return c ? c.name : ""; };
+  for (const e of state.expenses.slice().sort((a, b) => a.dateISO.localeCompare(b.dateISO))) {
+    rows.push([e.dateISO, e.billId ? "bill_paid" : "expense", catName(e.categoryId), e.title, (e.amountMinor / 100).toFixed(2), ""]);
+  }
+  for (const b of state.bills.filter(x => !x.paid)) {
+    rows.push(["", "bill_unpaid", catName(b.categoryId), b.title, (b.amountMinor / 100).toFixed(2), "срок: " + b.dueDay + "-е"]);
+  }
+  rows.push([]);
+  rows.push(["", "income", "", "", (state.settings.incomeMinor / 100).toFixed(2), "доход за период"]);
+  rows.push(["", "reserve", "", "", (state.settings.reserveMinor / 100).toFixed(2), "резерв"]);
+  rows.push(["", "payday_day", "", "", String(state.settings.paydayDay), "день зарплаты"]);
+  const csv = "\uFEFF" + rows.map(r => r.map(cell => {
+    const s = String(cell == null ? "" : cell);
+    return /[;"'\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }).join(";")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "do-zarplaty-" + toISO(new Date()) + ".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast("CSV сохранён");
+}
+
+/* ===================== Резервное копирование и перенос (v1.1) ===================== */
+// Файл копии — JSON-конверт с меткой формата и версией схемы.
+// Восстановление: строгая проверка → предпросмотр → явное подтверждение.
+// Текущее состояние перед заменой сохраняется в LS_ROLLBACK_KEY (откат).
+
+function buildBackup() {
+  return {
+    format: BACKUP_FORMAT,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    app: "until-payday",
+    exportedAt: new Date().toISOString(),
+    state: state,
+  };
+}
+
+function exportBackup() {
+  const json = JSON.stringify(buildBackup(), null, 2);
+  const blob = new Blob([json], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "do-zarplaty-backup-" + toISO(new Date()) + ".json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast("Резервная копия сохранена");
+}
+
+/* ---- Строгая проверка файла копии ---- */
+const RE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+function isInt(n) { return Number.isInteger(n); }
+function isValidDateISO(s) {
+  if (typeof s !== "string" || !RE_DATE.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+function moneyField(v) { return isInt(v) && v >= 0 && v <= MAX_MINOR; }
+
+// Возвращает { ok:true, state, counts } или { ok:false, errors:[...] }.
+// Чистое состояние собирается только из проверенных полей — лишние ключи не переносятся.
+// Используется и для файлов копий, и для снимка отката.
+function validateState(st) {
+  const errors = [];
+  const err = (m) => { if (errors.length < 8) errors.push(m); };
+  if (typeof st !== "object" || st === null || Array.isArray(st))
+    return { ok: false, errors: ["В файле нет блока данных (state)"] };
+  if (st.version !== 1) err("Версия данных " + JSON.stringify(st.version) + " не поддерживается (нужна 1)");
+
+  const set = st.settings;
+  if (typeof set !== "object" || set === null || Array.isArray(set)) {
+    err("Нет блока настроек (settings)");
+    return { ok: false, errors };
+  }
+  if (!moneyField(set.incomeMinor)) err("settings.incomeMinor: нужно целое число копеек от 0 до " + MAX_MINOR);
+  if (!isInt(set.paydayDay) || set.paydayDay < 1 || set.paydayDay > 31) err("settings.paydayDay: целое от 1 до 31");
+  if (!moneyField(set.reserveMinor)) err("settings.reserveMinor: нужно целое число копеек от 0 до " + MAX_MINOR);
+  if (set.demo !== undefined && typeof set.demo !== "boolean") err("settings.demo: только true/false");
+
+  const clean = {
+    version: 1,
+    settings: {
+      incomeMinor: set.incomeMinor, paydayDay: set.paydayDay,
+      reserveMinor: set.reserveMinor, demo: set.demo === true,
+    },
+    categories: [], bills: [], expenses: [],
+  };
+  if (errors.length) return { ok: false, errors };
+
+  // Категории
+  if (!Array.isArray(st.categories) || st.categories.length > LIMITS.categories) {
+    err("categories: нужен массив до " + LIMITS.categories + " элементов");
+  } else {
+    const seen = new Set();
+    st.categories.forEach((cat, i) => {
+      const where = "categories[" + i + "]";
+      if (typeof cat !== "object" || cat === null) return err(where + ": нужен объект");
+      if (typeof cat.id !== "string" || !RE_ID.test(cat.id)) return err(where + ".id: латиница/цифры/-/_ до 64 символов");
+      if (seen.has(cat.id)) return err(where + ".id: дубликат «" + cat.id + "»");
+      seen.add(cat.id);
+      if (typeof cat.name !== "string") return err(where + ".name: нужна строка");
+      const nm = cat.name.trim();
+      if (nm.length < 1 || nm.length > LIMITS.name)
+        return err(where + ".name: строка 1–" + LIMITS.name + " символов без одних пробелов");
+      if (typeof cat.icon !== "string" || cat.icon.length < 1 || cat.icon.length > 16)
+        return err(where + ".icon: строка 1–16 символов");
+      if (!moneyField(cat.plannedMinor)) return err(where + ".plannedMinor: целые копейки 0…" + MAX_MINOR);
+      clean.categories.push({ id: cat.id, name: nm, icon: cat.icon, plannedMinor: cat.plannedMinor });
+    });
+    if (!clean.categories.length && st.categories.length === 0)
+      err("categories: пустой список — должна быть хотя бы одна категория");
+  }
+  if (errors.length) return { ok: false, errors };
+  const catIds = new Set(clean.categories.map(c => c.id));
+
+  // Платежи
+  if (!Array.isArray(st.bills) || st.bills.length > LIMITS.bills) {
+    err("bills: нужен массив до " + LIMITS.bills + " элементов");
+  } else {
+    const seen = new Set();
+    st.bills.forEach((b, i) => {
+      const where = "bills[" + i + "]";
+      if (typeof b !== "object" || b === null) return err(where + ": нужен объект");
+      if (typeof b.id !== "string" || !RE_ID.test(b.id)) return err(where + ".id: латиница/цифры/-/_ до 64 символов");
+      if (seen.has(b.id)) return err(where + ".id: дубликат «" + b.id + "»");
+      seen.add(b.id);
+      if (typeof b.title !== "string") return err(where + ".title: нужна строка");
+      const bt = b.title.trim();
+      if (bt.length < 1 || bt.length > LIMITS.title)
+        return err(where + ".title: строка 1–" + LIMITS.title + " символов без одних пробелов");
+      if (!isInt(b.amountMinor) || b.amountMinor <= 0 || b.amountMinor > MAX_MINOR)
+        return err(where + ".amountMinor: целые копейки 1…" + MAX_MINOR);
+      if (!isInt(b.dueDay) || b.dueDay < 1 || b.dueDay > 31) return err(where + ".dueDay: целое от 1 до 31");
+      if (!catIds.has(b.categoryId)) return err(where + ".categoryId: нет такой категории");
+      if (typeof b.paid !== "boolean") return err(where + ".paid: только true/false");
+      if (b.paid && !isValidDateISO(b.paidDate)) return err(where + ".paidDate: нужна дата ГГГГ-ММ-ДД");
+      if (!b.paid && b.paidDate !== null) return err(where + ".paidDate: у неоплаченного должно быть null");
+      clean.bills.push({ id: b.id, title: bt, amountMinor: b.amountMinor, dueDay: b.dueDay, categoryId: b.categoryId, paid: b.paid, paidDate: b.paidDate });
+    });
+  }
+  if (errors.length) return { ok: false, errors };
+  const billIds = new Set(clean.bills.map(b => b.id));
+
+  // Траты
+  if (!Array.isArray(st.expenses) || st.expenses.length > LIMITS.expenses) {
+    err("expenses: нужен массив до " + LIMITS.expenses + " элементов");
+  } else {
+    const seen = new Set();
+    st.expenses.forEach((e, i) => {
+      const where = "expenses[" + i + "]";
+      if (typeof e !== "object" || e === null) return err(where + ": нужен объект");
+      if (typeof e.id !== "string" || !RE_ID.test(e.id)) return err(where + ".id: латиница/цифры/-/_ до 64 символов");
+      if (seen.has(e.id)) return err(where + ".id: дубликат «" + e.id + "»");
+      seen.add(e.id);
+      if (!isValidDateISO(e.dateISO)) return err(where + ".dateISO: нужна дата ГГГГ-ММ-ДД");
+      if (!catIds.has(e.categoryId)) return err(where + ".categoryId: нет такой категории");
+      if (typeof e.title !== "string") return err(where + ".title: нужна строка");
+      const et = e.title.trim();
+      if (et.length > LIMITS.title)
+        return err(where + ".title: строка до " + LIMITS.title + " символов");
+      if (!isInt(e.amountMinor) || e.amountMinor <= 0 || e.amountMinor > MAX_MINOR)
+        return err(where + ".amountMinor: целые копейки 1…" + MAX_MINOR);
+      if (e.billId !== undefined && e.billId !== null && (typeof e.billId !== "string" || !billIds.has(e.billId)))
+        return err(where + ".billId: нет такого платежа");
+      clean.expenses.push({ id: e.id, dateISO: e.dateISO, categoryId: e.categoryId, title: et, amountMinor: e.amountMinor, ...(e.billId ? { billId: e.billId } : null) });
+    });
+  }
+  if (errors.length) return { ok: false, errors };
+
+  const counts = {
+    incomeMinor: clean.settings.incomeMinor, paydayDay: clean.settings.paydayDay,
+    reserveMinor: clean.settings.reserveMinor, demo: clean.settings.demo,
+    categories: clean.categories.length, bills: clean.bills.length,
+    unpaid: clean.bills.filter(b => !b.paid).length, expenses: clean.expenses.length,
+  };
+  return { ok: true, state: clean, counts };
+}
+
+// Проверка конверта файла копии: метка формата, версия схемы, затем строгая проверка state.
+function validateBackup(data) {
+  const errors = [];
+  const err = (m) => { if (errors.length < 8) errors.push(m); };
+  if (typeof data !== "object" || data === null || Array.isArray(data))
+    return { ok: false, errors: ["Это не JSON-объект резервной копии"] };
+  if (data.format !== BACKUP_FORMAT)
+    err("Нет метки формата «" + BACKUP_FORMAT + "» — файл не похож на копию «До зарплаты»");
+  if (data.schemaVersion !== BACKUP_SCHEMA_VERSION)
+    err("Версия схемы " + JSON.stringify(data.schemaVersion) + " не поддерживается (нужна " + BACKUP_SCHEMA_VERSION + ")");
+  if (errors.length) return { ok: false, errors };
+  const r = validateState(data.state);
+  if (!r.ok) return r;
+  const summary = { ...r.counts, exportedAt: data.exportedAt == null ? "" : String(data.exportedAt) };
+  return { ok: true, state: r.state, summary };
+}
+
+/* ---- Предпросмотр, подтверждение, откат ---- */
+let pendingImport = null;
+
+function hideImportPreview() {
+  pendingImport = null;
+  $("importPreview").style.display = "none";
+  $("importPreview").innerHTML = "";
+}
+function showImportError(errors) {
+  hideImportPreview();
+  const box = $("importPreview");
+  box.className = "preview err";
+  box.innerHTML = `<h3>Файл не прошёл проверку — данные не менялись</h3><ul>` +
+    errors.map(e => `<li>${escapeHtml(e)}</li>`).join("") + `</ul>` +
+    `<div class="btn-row"><button class="ghost" id="importCancelBtn">Понятно</button></div>`;
+  box.style.display = "";
+  $("importCancelBtn").onclick = hideImportPreview;
+}
+function showImportPreview(result, fileName) {
+  const s = result.summary;
+  pendingImport = result.state;
+  const box = $("importPreview");
+  box.className = "preview";
+  box.innerHTML = `<h3>Предпросмотр: ${escapeHtml(fileName)}</h3>
+    <ul>
+      <li>Доход за период: <b>${fmt(s.incomeMinor)}</b>, зарплата ${s.paydayDay}-го, резерв ${fmt(s.reserveMinor)}</li>
+      <li>Категорий: ${s.categories} · платежей: ${s.bills} (неоплаченных ${s.unpaid}) · трат: ${s.expenses}</li>
+      <li>Метка демо-данных: ${s.demo ? "да" : "нет"}</li>
+    </ul>
+    ${s.exportedAt ? `<div class="meta">Копия создана: ${escapeHtml(fmtDateTime(s.exportedAt))}</div>` : ""}
+    <div class="warnline">⚠ Текущие данные будут заменены. Перед заменой автоматически сохранится копия для отката — в неё попадут и изменения, сделанные после этого предпросмотра.</div>
+    <div class="btn-row">
+      <button id="importApplyBtn">Применить и заменить</button>
+      <button class="ghost" id="importCancelBtn">Отмена</button>
+    </div>`;
+  box.style.display = "";
+  $("importApplyBtn").onclick = applyImport;
+  $("importCancelBtn").onclick = hideImportPreview;
+  box.scrollIntoView({ block: "nearest" });
+}
+
+function handleImportFile(file) {
+  if (!file) return;
+  if (file.size > MAX_BACKUP_BYTES) {
+    showImportError(["Файл слишком большой: " + file.size.toLocaleString("ru-RU") + " байт (максимум " + MAX_BACKUP_BYTES.toLocaleString("ru-RU") + ")"]);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    let data;
+    try { data = JSON.parse(reader.result); }
+    catch (e) { showImportError(["Файл не читается как JSON (" + e.message + ")"]); return; }
+    const result = validateBackup(data);
+    if (!result.ok) { showImportError(result.errors); return; }
+    showImportPreview(result, file.name);
+  };
+  reader.onerror = () => showImportError(["Не удалось прочитать файл"]);
+  reader.readAsText(file);
+}
+
+function applyImport() {
+  if (!pendingImport) return;
+  const prev = state;
+  try {
+    localStorage.setItem(LS_ROLLBACK_KEY, JSON.stringify({ savedAt: new Date().toISOString(), state: prev }));
+  } catch (e) {
+    return toast("Не удалось сохранить копию для отката — импорт отменён");
+  }
+  state = pendingImport;
+  pendingImport = null;
+  selectedCatId = state.categories[0] ? state.categories[0].id : null;
+  editingCatId = null;
+  hideImportPreview();
+  if (!saveState()) {
+    // Запись не удалась (quota) — возвращаем прежнее состояние и убираем снимок отката.
+    state = prev;
+    selectedCatId = state.categories[0] ? state.categories[0].id : null;
+    try { localStorage.removeItem(LS_ROLLBACK_KEY); } catch (e) { /* ничего */ }
+    render();
+    return;
+  }
+  render();
+  toast("Данные восстановлены из копии");
+}
+
+function readRollback() {
+  try {
+    const raw = localStorage.getItem(LS_ROLLBACK_KEY);
+    if (!raw) return null;
+    const rb = JSON.parse(raw);
+    if (rb && rb.savedAt != null) {
+      // Снимок проходит ту же строгую проверку, что и файл копии:
+      // повреждённый или семантически битый снимок не попадёт в основное хранилище.
+      const r = validateState(rb.state);
+      if (r.ok) return { savedAt: String(rb.savedAt), state: r.state };
+    }
+  } catch (e) { /* повреждённый откат */ }
+  localStorage.removeItem(LS_ROLLBACK_KEY);
+  return null;
+}
+
+function undoRestore() {
+  const rb = readRollback();
+  if (!rb) return toast("Копия для отката не найдена");
+  const prev = state;
+  const prevRaw = localStorage.getItem(LS_ROLLBACK_KEY);
+  state = rb.state;
+  selectedCatId = state.categories[0] ? state.categories[0].id : null;
+  editingCatId = null;
+  // Откат обратим: прежняя копия заменяется на состояние до отката.
+  try {
+    localStorage.setItem(LS_ROLLBACK_KEY, JSON.stringify({ savedAt: new Date().toISOString(), state: prev }));
+  } catch (e) { /* откат всё равно выполняем */ }
+  if (!saveState()) {
+    // Запись не удалась (quota) — возвращаем состояние и снимок как было.
+    state = prev;
+    selectedCatId = state.categories[0] ? state.categories[0].id : null;
+    try {
+      if (prevRaw === null) localStorage.removeItem(LS_ROLLBACK_KEY);
+      else localStorage.setItem(LS_ROLLBACK_KEY, prevRaw);
+    } catch (e) { /* ничего */ }
+    render();
+    return;
+  }
+  render();
+  toast("Вернулись к данным до переноса");
+}
+
+function fmtDateTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso);
+  return toISO(d) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+/* ===================== Инициализация ===================== */
+$("addExpBtn").onclick = addExpense;
+$("expAmount").addEventListener("keydown", (e) => { if (e.key === "Enter") addExpense(); });
+$("expNote").addEventListener("keydown", (e) => { if (e.key === "Enter") addExpense(); });
+$("addBillBtn").onclick = addBill;
+$("addCatBtn").onclick = addCategory;
+$("saveSettingsBtn").onclick = saveSettings;
+$("exportBtn").onclick = exportCSV;
+$("backupBtn").onclick = exportBackup;
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; handleImportFile(f); };
+$("rollbackBtn").onclick = undoRestore;
+$("resetBtn").onclick = () => { if (confirm("Сбросить демо-данные и начать с чистого листа?")) { state = blankState(); selectedCatId = state.categories[0].id; saveState(); render(); toast("Начали с нуля"); } };
+$("editReserveBtn").onclick = () => {
+  const w = $("reserveEdit"); w.style.display = w.style.display === "none" ? "flex" : "none";
+  $("reserveInput").value = (state.settings.reserveMinor / 100).toString(); $("reserveInput").focus();
+};
+$("saveReserveBtn").onclick = () => {
+  const v = parseMoney($("reserveInput").value);
+  if (v == null || v < 0) return toast("Введите сумму резерва");
+  state.settings.reserveMinor = v; saveState(); render(); toast("Резерв обновлён");
+};
+render();
+</script>
+</body>
+</html>
